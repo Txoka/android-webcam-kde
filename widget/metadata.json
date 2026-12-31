@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Id": "io.github.txoka.androidwebcam",
+        "Name": "Android Webcam",
+        "Description": "Toggle the phone camera through scrcpy",
+        "Icon": "camera-web-symbolic",
+        "Category": "Multimedia",
+        "Version": "1.0.0",
+        "Authors": [{"Name": "Txoka"}]
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

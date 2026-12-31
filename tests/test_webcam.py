@@ -1,0 +1,52 @@
+import unittest
+from unittest.mock import patch
+
+import webcam as cam
+
+
+class WebcamTests(unittest.TestCase):
+    def test_defaults(self):
+        args = cam.command({}, "List of devices attached\nUSB123\tdevice\n")
+        for value in ("--camera-facing=back", "--camera-size=1920x1080",
+                      "--camera-fps=30", "--no-audio", "--no-window",
+                      "--v4l2-sink=/dev/video10"):
+            self.assertIn(value, args)
+
+    def test_wireless_selection(self):
+        config = dict(serial="phone:5555", facing="front", size="1280x720", fps=24)
+        args = cam.command(config, "usb device\nphone:5555 device")
+        self.assertEqual(args[2], "phone:5555")
+        for value in ("--camera-facing=front", "--camera-size=1280x720", "--camera-fps=24"):
+            self.assertIn(value, args)
+
+    def test_device_errors(self):
+        for devices, error in [("", "No matching"), ("x unauthorized", "authorize"),
+                               ("x offline", "offline"), ("a device\nb device", "Multiple"),
+                               ("x no permissions", "permissions")]:
+            with self.subTest(devices=devices), self.assertRaisesRegex(cam.CameraError, error):
+                cam.select_device(devices, "")
+
+    def test_invalid_settings(self):
+        for config in [dict(fps=0), dict(facing="rear"), dict(size="--help")]:
+            with self.assertRaises(cam.CameraError):
+                cam.command(config, "x device")
+
+    @patch("webcam.ready")
+    @patch("webcam.capturing", return_value=True)
+    @patch("webcam.sp.Popen")
+    def test_disconnect(self, popen, capture, ready):
+        child = popen.return_value.__enter__.return_value
+        child.poll.side_effect = [None, 2]
+        child.wait.return_value = 2
+        with self.assertRaisesRegex(cam.CameraError, "unexpectedly"):
+            cam.supervise(["scrcpy"])
+        ready.assert_called_once()
+        child.wait.assert_called_once()
+
+    @patch("webcam.ready")
+    @patch("webcam.sp.Popen")
+    def test_failed_start(self, popen, ready):
+        popen.return_value.__enter__.return_value.poll.return_value = 1
+        with self.assertRaisesRegex(cam.CameraError, "failed to start"):
+            cam.supervise(["scrcpy"])
+        ready.assert_not_called()

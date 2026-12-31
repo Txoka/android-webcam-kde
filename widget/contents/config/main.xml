@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="facing" type="String"><default>back</default></entry>
+    <entry name="size" type="String"><default>1920x1080</default></entry>
+    <entry name="fps" type="Int"><default>30</default></entry>
+    <entry name="serial" type="String"><default></default></entry>
+  </group>
+</kcfg>

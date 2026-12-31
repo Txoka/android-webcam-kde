@@ -1,0 +1,113 @@
+#include <QtDBus>
+#include <QtQml>
+
+namespace {
+const QString service = "org.freedesktop.systemd1";
+const QString manager = service + ".Manager";
+const QString root = "/org/freedesktop/systemd1";
+const QString unit = "android-webcam.service";
+const QString path = root + "/unit/android_2dwebcam_2eservice";
+const QString properties = "org.freedesktop.DBus.Properties";
+
+QDBusMessage request(const QString &method) {
+    return QDBusMessage::createMethodCall(service, root, manager, method);
+}
+}
+
+class Controller : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString state READ state NOTIFY changed)
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    QString current = "loading";
+    int generation = 0;
+
+    void update(const QString &value) {
+        if (current != value) {
+            current = value;
+            emit changed();
+        }
+    }
+
+    void report(const QString &error) {
+        QProcess::startDetached("notify-send", {"Android Webcam", error});
+    }
+
+public:
+    Controller() {
+        bus.connect(service, path, properties, "PropertiesChanged", this,
+                    SLOT(propertiesChanged(QString,QVariantMap,QStringList)));
+        bus.connect(service, root, manager, "UnitRemoved", this, SLOT(unitRemoved(QString)));
+        bus.asyncCall(request("Subscribe"));
+        refresh();
+    }
+    QString state() const { return current; }
+
+    Q_INVOKABLE void toggle(const QString &facing, const QString &size, int fps,
+                            const QString &serial) {
+        if (current == "loading" || current == "deactivating")
+            return;
+        bool start = current != "active" && current != "activating";
+        if (start) {
+            QSaveFile file(QDir::homePath() + "/.config/android-webcam-kde.json");
+            QJsonObject config{{"facing", facing}, {"size", size}, {"fps", fps},
+                               {"serial", serial.trimmed()}};
+            auto data = QJsonDocument(config).toJson();
+            if (!file.open(QIODevice::WriteOnly) ||
+                !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner) ||
+                file.write(data) != data.size() || !file.commit()) {
+                report("Cannot save camera settings.");
+                return;
+            }
+        }
+        auto call = request(start ? "StartUnit" : "StopUnit");
+        call << unit << QString("replace");
+        auto watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
+            if (watcher->isError())
+                report(watcher->error().message());
+            watcher->deleteLater();
+            refresh();
+        });
+    }
+signals:
+    void changed();
+
+private slots:
+    void unitRemoved(const QString &name) {
+        if (name == unit) {
+            ++generation;
+            update("inactive");
+        }
+    }
+    void propertiesChanged(const QString &, const QVariantMap &values,
+                           const QStringList &invalidated) {
+        if (values.contains("ActiveState")) {
+            ++generation;
+            update(values.value("ActiveState").toString());
+        } else if (invalidated.contains("ActiveState"))
+            refresh();
+    }
+private:
+    void refresh() {
+        auto call = QDBusMessage::createMethodCall(service, path, properties, "Get");
+        call << service + ".Unit" << QString("ActiveState");
+        auto watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this,
+                [this, watcher, epoch = ++generation] {
+            QDBusPendingReply<QDBusVariant> reply = *watcher;
+            watcher->deleteLater();
+            if (epoch == generation)
+                update(reply.isError() ? "inactive" : reply.value().variant().toString());
+        });
+    }
+};
+
+class WebcamPlugin : public QQmlExtensionPlugin {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
+public:
+    void registerTypes(const char *uri) override {
+        qmlRegisterType<Controller>(uri, 1, 0, "WebcamController");
+    }
+};
+#include "controller.moc"

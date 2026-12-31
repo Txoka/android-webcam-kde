@@ -1,0 +1,12 @@
+[Unit]
+Description=Android Webcam via scrcpy
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 %h/.local/lib/android-webcam-kde/webcam.py
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStartSec=30
+TimeoutStopSec=10
