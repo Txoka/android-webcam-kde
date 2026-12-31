@@ -63,7 +63,7 @@ public:
                             const QString &serial) {
         if (current == "loading" || current == "deactivating")
             return;
-        bool start = current != "active" && current != "activating";
+        const bool start = current == "inactive";
         if (start) {
             QSaveFile file(QDir::homePath() + "/.config/android-webcam-kde.json");
             QJsonObject config{{"facing", facing}, {"size", size}, {"fps", fps},
@@ -76,8 +76,12 @@ public:
                 return;
             }
         }
-        auto call = request(start ? "StartUnit" : "StopUnit");
-        call << unit << QString("replace");
+        // Acknowledge a failed attempt without launching another camera process.
+        const bool reset = current == "failed";
+        auto call = request(reset ? "ResetFailedUnit" : start ? "StartUnit" : "StopUnit");
+        call << unit;
+        if (!reset)
+            call << QString("replace");
         auto watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
             if (watcher->isError())
@@ -99,23 +103,29 @@ private slots:
     }
     void propertiesChanged(const QString &, const QVariantMap &values,
                            const QStringList &invalidated) {
-        if (values.contains("ActiveState")) {
-            ++generation;
-            update(values.value("ActiveState").toString());
-        } else if (invalidated.contains("ActiveState"))
+        if (values.contains("ActiveState") || values.contains("StatusText") ||
+            invalidated.contains("ActiveState") || invalidated.contains("StatusText"))
             refresh();
     }
 private:
     void refresh() {
-        auto call = QDBusMessage::createMethodCall(service, path, properties, "Get");
-        call << service + ".Unit" << QString("ActiveState");
+        // Read both interfaces in one snapshot. The supervisor stays active while
+        // waiting for ADB, but only a confirmed V4L2 producer is live.
+        auto call = QDBusMessage::createMethodCall(service, path, properties, "GetAll");
+        call << QString();
         auto watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this,
                 [this, watcher, epoch = ++generation] {
-            QDBusPendingReply<QDBusVariant> reply = *watcher;
+            QDBusPendingReply<QVariantMap> reply = *watcher;
             watcher->deleteLater();
-            if (epoch == generation)
-                update(reply.isError() ? "inactive" : reply.value().variant().toString());
+            if (epoch != generation)
+                return;
+            const auto snapshot = reply.value();
+            const auto state = snapshot.value("ActiveState", "inactive").toString();
+            if (state == "active" && snapshot.value("StatusText") == "Waiting for phone")
+                update("waiting");
+            else
+                update(state);
         });
     }
 };

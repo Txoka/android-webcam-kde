@@ -6,7 +6,7 @@ import webcam as cam
 
 class WebcamTests(unittest.TestCase):
     def test_defaults(self):
-        args = cam.command({}, "List of devices attached\nUSB123\tdevice\n")
+        args = cam.command({}, "USB123")
         for value in ("--camera-facing=back", "--camera-size=1920x1080",
                       "--camera-fps=30", "--no-audio", "--no-window",
                       "--v4l2-sink=/dev/video10"):
@@ -14,7 +14,7 @@ class WebcamTests(unittest.TestCase):
 
     def test_wireless_selection(self):
         config = dict(serial="phone:5555", facing="front", size="1280x720", fps=24)
-        args = cam.command(config, "usb device\nphone:5555 device")
+        args = cam.command(config, cam.select_device("usb device\nphone:5555 device", config["serial"]))
         self.assertEqual(args[2], "phone:5555")
         for value in ("--camera-facing=front", "--camera-size=1280x720", "--camera-fps=24"):
             self.assertIn(value, args)
@@ -25,7 +25,7 @@ class WebcamTests(unittest.TestCase):
         run.return_value.stderr = ""
         cameras = cam.list_cameras("phone device", "")
         self.assertEqual(cameras[0]["label"], "ID 2 · back · 3264x2448")
-        args = cam.command({"facing": cameras[0]["value"]}, "phone device")
+        args = cam.command({"facing": cameras[0]["value"]}, "phone")
         self.assertIn("--camera-id=2", args)
         self.assertFalse(any(arg.startswith("--camera-facing") for arg in args))
 
@@ -39,7 +39,7 @@ class WebcamTests(unittest.TestCase):
     def test_invalid_settings(self):
         for config in [dict(fps=0), dict(facing="rear"), dict(size="--help")]:
             with self.assertRaises(cam.CameraError):
-                cam.command(config, "x device")
+                cam.command(config, "x")
 
     @patch("webcam.ready")
     @patch("webcam.capturing", return_value=True)
@@ -60,3 +60,32 @@ class WebcamTests(unittest.TestCase):
         with self.assertRaisesRegex(cam.CameraError, "failed to start"):
             cam.supervise(["scrcpy"])
         ready.assert_not_called()
+
+    @patch("webcam.adb_devices", side_effect=["", "phone device"])
+    @patch("webcam.wait_for_phone")
+    @patch("webcam.capturing", return_value=False)
+    @patch("webcam.supervise", side_effect=KeyboardInterrupt)
+    def test_wait_then_start(self, supervise, capture, wait, devices):
+        with self.assertRaises(KeyboardInterrupt):
+            cam.run_camera({})
+        wait.assert_called_once()
+        self.assertEqual(supervise.call_args.args[0][2], "phone")
+
+    @patch("webcam.adb_devices", side_effect=["a device", "b device", "a device\nb device"])
+    @patch("webcam.wait_for_phone")
+    @patch("webcam.capturing", return_value=False)
+    @patch("webcam.supervise", side_effect=[cam.CameraError("disconnect"), KeyboardInterrupt])
+    def test_reconnect_same_phone(self, supervise, capture, wait, devices):
+        with self.assertRaises(KeyboardInterrupt):
+            cam.run_camera({})
+        self.assertEqual(wait.call_args.args[0], "a")
+        self.assertEqual([call.args[0][2] for call in supervise.call_args_list], ["a", "a"])
+
+    @patch("webcam.adb_devices", return_value="a device")
+    @patch("webcam.wait_for_phone")
+    @patch("webcam.capturing", return_value=False)
+    @patch("webcam.supervise", side_effect=cam.CameraError("unsupported mode"))
+    def test_no_retry_for_camera_error(self, supervise, capture, wait, devices):
+        with self.assertRaisesRegex(cam.CameraError, "unsupported mode"):
+            cam.run_camera({})
+        wait.assert_not_called()

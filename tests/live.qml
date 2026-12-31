@@ -12,8 +12,11 @@ Item {
         running: true
         repeat: true
         onTriggered: {
-            if (phase === 0 && ["inactive", "failed"].includes(camera.state)) {
-                phase++
+            if (phase === 0 && camera.state === "failed") {
+                phase = -1
+                camera.toggle("back", "1920x1080", 30, "")
+            } else if (phase <= 0 && camera.state === "inactive") {
+                phase = 1
                 camera.toggle("back", "1920x1080", 30, "")
             } else if (phase === 1 && camera.state === "active") {
                 phase++

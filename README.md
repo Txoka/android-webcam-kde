@@ -1,14 +1,34 @@
 # Android Webcam for Plasma 6
 
-Use a phone as a webcam on Arch Linux x86_64. The panel button sits to the left of the system tray. Click once to start and again to stop. A green dot means the loopback sink is ready, amber means a transition is in progress, and red means the service failed. Hover for details.
+Turn an Android phone into a Linux webcam from the KDE Plasma panel. The button starts scrcpy over USB or wireless ADB and makes **Android Webcam** available to video apps. No terminal window opens during capture. The default is the rear camera at **1920×1080, 30 FPS**.
+
+**Tested on** Arch Linux x86_64, Plasma 6.8.4, Android 13 over USB, scrcpy 5.2 and v4l2loopback 0.15.4. Chromium captured a 1080p WebRTC frame. Wireless ADB selection has automated coverage but still needs a hardware test.
+
+## Using the button
+
+After installation, look immediately to the left of the system tray. Right-click the webcam icon and choose **Configure Android Webcam** to change the lens, resolution, frame rate or device.
+
+| Indicator | State | Click action |
+| --- | --- | --- |
+| No dot | Off | Start the selected camera |
+| Amber | Starting or stopping | Cancel startup or wait for shutdown |
+| Green | Live | Stop capture |
+| Red | Waiting for an authorized phone | Cancel the wait and turn off |
+| Amber after an error | Camera setup failed | Clear the error without retrying |
+
+**Red means the camera will start automatically when a phone connects.** Click once to cancel. With an empty serial, the first single authorized ADB device can start capture. Once streaming begins, the service remembers that serial until you turn it off. If the connection drops, it waits for the same transport. A wireless address or port change may require stopping and starting again.
 
 ## Install
+
+The installer targets Arch Linux with a Plasma 6 session and systemd user services. Install from source because the widget includes a native Qt plugin, a service and a kernel module configuration. Copying the widget directory alone will leave these components missing.
 
 Use Android 12 or later and enable debugging. Authorize this computer on the unlocked phone. On Arch, install the following packages with the headers for your running kernel.
 
 ```sh
 sudo pacman -S --needed scrcpy android-tools v4l2loopback-dkms linux-headers v4l-utils \
-  python libnotify qt6-base qt6-declarative qt6-tools gcc make pkgconf
+  git python libnotify qt6-base qt6-declarative qt6-tools gcc make pkgconf
+git clone https://github.com/Txoka/android-webcam-kde.git
+cd android-webcam-kde
 make test
 ./install.sh
 ```
@@ -26,23 +46,40 @@ The installer adds the widget to the primary bottom panel or the first available
 
 Start the camera before selecting **Android Webcam** in Chrome or a WebRTC app. With exclusive capabilities, the device advertises output while idle and capture while streaming. Reload the page if its device list is stale. Audio is disabled. Choose a separate microphone.
 
-## Operation and troubleshooting
+## Troubleshooting
 
-The QML widget uses a Qt D-Bus plugin to watch systemd unit signals. It saves the selected settings to ~/.config/android-webcam-kde.json on start. The user service runs a Python supervisor that selects an authorized ADB transport and starts scrcpy without a window. During startup only, it checks capture capabilities for up to 15 seconds. It signals readiness to systemd, then blocks until scrcpy exits. Readiness does not measure continuous frame delivery. A stalled transport can take time to report a disconnect.
+| Symptom | What to check |
+| --- | --- |
+| Phone missing or unauthorized | Run `adb devices`, unlock the phone and accept the debugging prompt. Check the saved serial if you changed transports. |
+| Camera starts and immediately stops | Close other camera apps. Try automatic rear at 1280×720 and 30 FPS. |
+| Browser cannot find the camera | Wait for green, reload the page and check the site’s camera permissions. |
+| Red dot stays visible | Check the selected ADB serial and authorize the phone. Click once to cancel waiting. |
 
-No login autostart or automatic camera restart is enabled. Reconnect and click to retry after an unexpected disconnect. The ADB server can stay running for other clients. To diagnose errors, use the commands below. The journal may include phone identifiers.
+## How it works
+
+The QML widget uses a Qt D-Bus plugin to watch systemd unit signals. It saves the selected settings to ~/.config/android-webcam-kde.json on start. The user service runs a Python supervisor that selects an authorized ADB transport and starts scrcpy without a window. During startup only, it checks capture capabilities for up to 15 seconds. While waiting, it blocks on `adb wait-for-device`. The user service can be active while waiting. The widget watches both `ActiveState` and `StatusText` and turns green when the loopback sink is ready. During capture the supervisor blocks until scrcpy exits. Readiness does not measure continuous frame delivery. A stalled transport can take time to report a disconnect.
+
+The camera stays off at login. The ADB server can stay running for other clients. To diagnose errors, use the commands below. The journal may include phone identifiers.
 
 ```sh
 adb devices
-systemctl --user status android-webcam.service
+systemctl --user show android-webcam.service -p ActiveState -p StatusText
 journalctl --user -u android-webcam.service -n 40
 v4l2-ctl -d /dev/video10 -D
 ```
 
 If video10 is missing, verify `dkms status` against `uname -r` and check for conflicting module options. The active Plasma user needs read and write access to the device.
 
-## Tests and removal
+## Tests
 
 `make test` builds the plugin and runs isolated Python tests. With the widget installed, one authorized phone connected and the camera off, run `tests/live.sh`. It checks the camera picker, exercises the Qt controller, reads 30 frames into /dev/null, stops the camera and restores the previous settings file. Do not change settings during the test.
 
+To test cancellation, disconnect all ADB devices and click the button once. After the red dot appears, run `tests/waiting.sh`. The test clicks through the Qt controller and checks that the unit becomes inactive without another start attempt.
+
+## Uninstall
+
 Run `./uninstall.sh` to remove the panel widget, service, settings and driver configuration. The loaded module stays until reboot to avoid interrupting other clients. Use `./uninstall.sh --user-only` to preserve driver configuration. Neither mode removes system packages or ADB pairings.
+
+## License
+
+[MIT](LICENSE).

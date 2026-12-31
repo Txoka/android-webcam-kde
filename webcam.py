@@ -20,6 +20,10 @@ class CameraError(Exception):
     pass
 
 
+class PhoneUnavailable(CameraError):
+    pass
+
+
 def notify(message):
     print(message, flush=True)
     try:
@@ -41,13 +45,13 @@ def select_device(output, serial):
         serial = next(iter(devices), "")
     state = devices.get(serial)
     if state == "unauthorized":
-        raise CameraError("Unlock the phone and authorize USB debugging.")
+        raise PhoneUnavailable("Unlock the phone and authorize USB debugging.")
     if state == "offline":
-        raise CameraError("Phone offline. Reconnect USB or wireless debugging.")
+        raise PhoneUnavailable("Phone offline. Reconnect USB or wireless debugging.")
     if state == "no":
         raise CameraError("ADB lacks USB permissions. Check Android udev rules.")
     if state != "device":
-        raise CameraError("No matching phone. Connect USB or use adb connect for wireless debugging.")
+        raise PhoneUnavailable("No matching phone. Connect USB or use adb connect for wireless debugging.")
     return serial
 
 
@@ -63,7 +67,7 @@ def list_cameras(devices, serial):
             for code, side, size in cameras]
 
 
-def command(config, devices):
+def command(config, serial):
     facing = config.get("facing", "back")
     size = config.get("size", "1920x1080")
     fps = config.get("fps", 30)
@@ -77,7 +81,6 @@ def command(config, devices):
             ("640x480", "1280x720", "1920x1080", "3840x2160")
             or type(fps) is not int or fps not in (15, 24, 30, 60)):
         raise CameraError("Invalid camera settings. Check the widget configuration.")
-    serial = select_device(devices, config.get("serial", ""))
     return ["scrcpy", "--serial", serial, "--video-source=camera",
             camera, f"--camera-size={size}", f"--camera-fps={fps}",
             "--no-window", "--no-audio", "--no-control", f"--v4l2-sink={DEVICE}"]
@@ -96,11 +99,15 @@ def capturing():
     return bool(caps & 1)
 
 
-def ready():
+def service_status(status):
     address = os.getenv("NOTIFY_SOCKET")
     if address:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as bus:
-            bus.sendto(b"READY=1", address.replace("@", "\0", 1))
+            bus.sendto(b"READY=1\nSTATUS=" + status.encode(), address.replace("@", "\0", 1))
+
+
+def ready():
+    service_status("Live")
     notify("Camera is live.")
 
 
@@ -126,17 +133,49 @@ def supervise(args):
                     child.kill()
 
 
-def main():
-    try:
-        config = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
-        devices = sp.check_output(["adb", "devices"], text=True, timeout=8)
-        if sys.argv[1:2] == ["--list"]:
-            print(json.dumps(list_cameras(devices, sys.argv[2])))
-            return 0
-        args = command(config, devices)
+def adb_devices():
+    return sp.check_output(["adb", "devices"], text=True, timeout=8)
+
+
+def wait_for_phone(serial, reason):
+    service_status("Waiting for phone")
+    notify(f"{reason} Camera will start on connection. Click to cancel.")
+    # ADB blocks on transport events. No periodic device enumeration.
+    target = ["-s", serial] if serial else []
+    sp.run(["adb", *target, "wait-for-device"], check=True)
+
+
+def run_camera(config):
+    # Pin the first selected transport so unplugging cannot open another phone.
+    serial = config.get("serial", "")
+    while True:
+        try:
+            serial = select_device(adb_devices(), serial)
+        except PhoneUnavailable as reason:
+            wait_for_phone(serial, reason)
+            continue
+        args = command(config, serial)
         if capturing():
             raise CameraError("Android Webcam is already in use by another producer.")
-        supervise(args)
+        try:
+            supervise(args)
+        except CameraError:
+            try:
+                select_device(adb_devices(), serial)
+            except PhoneUnavailable as reason:
+                wait_for_phone(serial, reason)
+                continue
+            # A connected device with a camera error requires user intervention.
+            raise
+
+
+def main():
+    try:
+        if sys.argv[1:2] == ["--list"]:
+            print(json.dumps(list_cameras(adb_devices(), sys.argv[2])))
+            return 0
+        config = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
+        run_camera(config)
     except KeyboardInterrupt:
         notify("Camera off.")
         return 0

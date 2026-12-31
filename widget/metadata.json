@@ -5,7 +5,9 @@
         "Description": "Toggle the phone camera through scrcpy",
         "Icon": "camera-web-symbolic",
         "Category": "Multimedia",
-        "Version": "1.0.0",
+        "Version": "1.0.1",
+        "License": "MIT",
+        "Website": "https://github.com/Txoka/android-webcam-kde",
         "Authors": [{"Name": "Txoka"}]
     },
     "KPackageStructure": "Plasma/Applet",
