@@ -24,10 +24,9 @@ jobs:
             [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             version=${GITHUB_REF_NAME#v}
           fi
-          docker run --rm -e RELEASE_VERSION="$version" -v "$PWD:/project" -w /project archlinux:base-devel bash -ec '
+          docker run --rm -e BUILDER_UID="$(id -u)" -e RELEASE_VERSION="$version" -v "$PWD:/project" -w /project archlinux:base-devel bash -ec '
             pacman -Syu --noconfirm --needed qt6-declarative python
-            useradd -m builder
-            chown -R builder:builder /project
+            useradd -m -u "$BUILDER_UID" builder
             runuser -u builder -- env RELEASE_VERSION="$RELEASE_VERSION" makepkg --nodeps --noconfirm
           '
           sha256sum *.pkg.tar.zst > SHA256SUMS
