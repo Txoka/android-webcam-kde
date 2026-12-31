@@ -1,5 +1,6 @@
 name: Build and release
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
@@ -31,7 +32,33 @@ jobs:
           '
           sha256sum *.pkg.tar.zst > SHA256SUMS
       - name: Publish tagged package
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes *.pkg.tar.zst SHA256SUMS
+
+  aur:
+    needs: build
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    concurrency: aur-publish
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Prepare AUR recipe for the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$tag" == "$GITHUB_REF_NAME" ]]
+          docker run --rm -e BUILDER_UID="$(id -u)" -v "$PWD:/project" -w /project archlinux:base-devel bash -ec '
+            useradd -m -u "$BUILDER_UID" builder
+            runuser -u builder -- packaging/prepare-aur.sh "$1"
+          ' bash "$tag"
+      - name: Push PKGBUILD and .SRCINFO
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: packaging/publish-aur.sh

@@ -109,3 +109,9 @@ Pushes to main and pull requests run the Arch build and tests. Push a tag such a
 ## License
 
 [MIT](LICENSE).
+
+### AUR publishing
+
+After a successful tagged release, GitHub Actions downloads the source archive, generates the AUR PKGBUILD and .SRCINFO, verifies the checksum and pushes only those two files to the AUR. The publishing step uses the repository secret `AUR_SSH_PRIVATE_KEY`. Its public key must be registered in the maintainer’s AUR profile. If publication fails, run **Build and release** manually on **main** to sync the latest GitHub release. The retry does not create another release.
+
+To check the recipe locally on Arch, run `packaging/prepare-aur.sh v1.1.0` and then `makepkg` in `build/aur`.
