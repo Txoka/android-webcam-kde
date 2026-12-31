@@ -67,20 +67,24 @@ def list_cameras(devices, serial):
             for code, side, size in cameras]
 
 
-def command(config, serial):
-    facing = config.get("facing", "back")
+def video_mode(config):
     size = config.get("size", "1920x1080")
     fps = config.get("fps", 30)
+    if (size not in ("640x480", "1280x720", "1920x1080", "3840x2160")
+            or type(fps) is not int or fps not in (15, 24, 30, 60)):
+        raise CameraError("Invalid camera settings. Check the widget configuration.")
+    return size, fps
+
+
+def command(config, serial):
+    size, fps = video_mode(config)
+    facing = config.get("facing", "back")
     if facing in ("back", "front"):
         camera = f"--camera-facing={facing}"
     elif re.fullmatch(r"id:[\w.-]+", facing):
         camera = "--camera-id=" + facing[3:]
     else:
         raise CameraError("Invalid camera selection.")
-    if (size not in
-            ("640x480", "1280x720", "1920x1080", "3840x2160")
-            or type(fps) is not int or fps not in (15, 24, 30, 60)):
-        raise CameraError("Invalid camera settings. Check the widget configuration.")
     return ["scrcpy", "--serial", serial, "--video-source=camera",
             camera, f"--camera-size={size}", f"--camera-fps={fps}",
             "--no-window", "--no-audio", "--no-control", f"--v4l2-sink={DEVICE}"]
@@ -169,20 +173,53 @@ def run_camera(config):
             raise
 
 
+def usb_command(config):
+    name = config["usb"]
+    if not re.fullmatch(r"usb-[^/]+-video-index0", name):
+        raise CameraError("Select a USB webcam in widget settings.")
+    size, fps = video_mode(config)
+    return ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "v4l2",
+            "-framerate", str(fps), "-video_size", size,
+            "-i", "/dev/v4l/by-id/" + name, "-an", "-pix_fmt", "yuv420p",
+            "-f", "v4l2", DEVICE]
+
+
+def run_usb(config):
+    args = usb_command(config)
+    source = Path(args[args.index("-i") + 1])
+    while True:
+        if not source.exists():
+            service_status("Waiting for phone")
+            notify("Waiting for the selected USB webcam. Click to cancel.")
+            sp.run(["udevadm", "wait", "--timeout=infinity", str(source)], check=True)
+        if source.resolve() == Path(DEVICE) or not source.is_char_device():
+            raise CameraError("Invalid USB webcam device.")
+        if capturing():
+            raise CameraError("Android Webcam is already in use by another producer.")
+        try:
+            supervise(args)
+        except CameraError:
+            if source.exists():
+                raise CameraError("USB camera unavailable. Check access, resolution and FPS.") from None
+
+
 def main():
     try:
         if sys.argv[1:2] == ["--list"]:
             print(json.dumps(list_cameras(adb_devices(), sys.argv[2])))
             return 0
         config = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
-        run_camera(config)
+        if config.get("usb"):
+            run_usb(config)
+        else:
+            run_camera(config)
     except KeyboardInterrupt:
         notify("Camera off.")
         return 0
     except sp.SubprocessError:
-        notify("ADB failed. Check the Android debugging connection.")
+        notify("Device connection failed. Check USB or ADB.")
     except OSError as error:
-        notify(f"Check ADB, scrcpy and video10 permissions. {error}")
+        notify(f"Check camera dependencies and video10 permissions. {error}")
     except (ValueError, TypeError, AttributeError, CameraError) as error:
         notify(str(error))
     return 1

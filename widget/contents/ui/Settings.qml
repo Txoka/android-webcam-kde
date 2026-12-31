@@ -6,6 +6,8 @@ import org.kde.kcmutils as KCM
 
 KCM.SimpleKCM {
     id: page
+    property string cfg_usb
+    property var usbDevices: scanner.usbDevices()
     property string cfg_facing
     property string cfg_size
     property int cfg_fps
@@ -33,6 +35,28 @@ KCM.SimpleKCM {
 
     Kirigami.FormLayout {
         QQC.ComboBox {
+            Kirigami.FormData.label: "Source"
+            model: ["scrcpy (USB or wireless ADB)"].concat(page.usbDevices)
+            currentIndex: page.cfg_usb ? model.indexOf(page.cfg_usb) : 0
+            displayText: currentIndex < 0 ? page.cfg_usb + " (disconnected)" : currentText
+            onActivated: page.cfg_usb = currentIndex > 0 ? currentText : ""
+        }
+        QQC.Button {
+            text: "Refresh USB webcams"
+            onClicked: {
+                page.usbDevices = scanner.usbDevices()
+                if (!page.usbDevices.length)
+                    page.scanResult = "No USB webcam found. Select Webcam on the phone first."
+                else
+                    page.scanResult = "Select the USB device under Source."
+            }
+        }
+        QQC.Label {
+            visible: !!page.cfg_usb
+            text: "Native USB mode · Select the lens on the phone."
+        }
+        QQC.ComboBox {
+            visible: !page.cfg_usb
             Kirigami.FormData.label: "Camera"
             model: page.choices
             textRole: "label"
@@ -40,6 +64,7 @@ KCM.SimpleKCM {
             onActivated: page.cfg_facing = page.choices[currentIndex].value
         }
         QQC.Button {
+            visible: !page.cfg_usb
             text: page.scanning ? "Looking for cameras…" : "List phone cameras"
             enabled: !page.scanning
             onClicked: {
@@ -61,6 +86,7 @@ KCM.SimpleKCM {
             onActivated: page.cfg_fps = Number(currentText)
         }
         QQC.TextField {
+            visible: !page.cfg_usb
             id: serial
             Kirigami.FormData.label: "ADB serial"
             placeholderText: "Automatic (one device)"

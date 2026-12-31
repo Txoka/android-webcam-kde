@@ -2,10 +2,10 @@
     "KPlugin": {
         "Id": "io.github.txoka.androidwebcam",
         "Name": "Android Webcam",
-        "Description": "Toggle the phone camera through scrcpy",
+        "Description": "Toggle the phone camera through scrcpy or native USB",
         "Icon": "camera-web-symbolic",
         "Category": "Multimedia",
-        "Version": "1.0.1",
+        "Version": "1.1.0",
         "License": "MIT",
         "Website": "https://github.com/Txoka/android-webcam-kde",
         "Authors": [{"Name": "Txoka"}]

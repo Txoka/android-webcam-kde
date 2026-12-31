@@ -16,7 +16,7 @@ PlasmoidItem {
         : busy ? camera.state : camera.state === "failed" ? "Camera off · Click to clear error" : "Off · Click to start"
     function toggle() {
         const c = Plasmoid.configuration
-        camera.toggle(c.facing, c.size, c.fps, c.serial)
+        camera.toggle(c.facing, c.size, c.fps, c.serial, c.usb)
     }
     Plasmoid.onActivated: root.toggle()
     preferredRepresentation: fullRepresentation

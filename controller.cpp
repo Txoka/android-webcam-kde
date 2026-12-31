@@ -42,6 +42,10 @@ public:
     }
     QString state() const { return current; }
 
+    Q_INVOKABLE QStringList usbDevices() const {
+        return QDir("/dev/v4l/by-id").entryList({"usb-*-video-index0"}, QDir::Files | QDir::System);
+    }
+
     Q_INVOKABLE void scan(const QString &serial) {
         auto process = new QProcess(this);
         connect(process, &QProcess::finished, this, [this, process](int code) {
@@ -55,19 +59,21 @@ public:
                 process->deleteLater();
             }
         });
-        process->start("/usr/bin/python3", {QDir::homePath() +
-                       "/.local/lib/android-webcam-kde/webcam.py", "--list", serial.trimmed()});
+        QString helper = QDir::homePath() + "/.local/lib/android-webcam-kde/webcam.py";
+        if (!QFile::exists(helper))
+            helper = "/usr/lib/android-webcam-kde/webcam.py";
+        process->start("/usr/bin/python3", {helper, "--list", serial.trimmed()});
     }
 
     Q_INVOKABLE void toggle(const QString &facing, const QString &size, int fps,
-                            const QString &serial) {
+                            const QString &serial, const QString &usb = QString()) {
         if (current == "loading" || current == "deactivating")
             return;
         const bool start = current == "inactive";
         if (start) {
             QSaveFile file(QDir::homePath() + "/.config/android-webcam-kde.json");
             QJsonObject config{{"facing", facing}, {"size", size}, {"fps", fps},
-                               {"serial", serial.trimmed()}};
+                               {"serial", serial.trimmed()}, {"usb", usb}};
             auto data = QJsonDocument(config).toJson();
             if (!file.open(QIODevice::WriteOnly) ||
                 !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner) ||

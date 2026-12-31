@@ -89,3 +89,23 @@ class WebcamTests(unittest.TestCase):
         with self.assertRaisesRegex(cam.CameraError, "unsupported mode"):
             cam.run_camera({})
         wait.assert_not_called()
+
+    def test_native_usb(self):
+        args = cam.usb_command({"usb": "usb-Android_Webcam-video-index0"})
+        self.assertIn("/dev/v4l/by-id/usb-Android_Webcam-video-index0", args)
+        self.assertEqual(args[0], "ffmpeg")
+        self.assertEqual(args[-1], cam.DEVICE)
+        self.assertIn("1920x1080", args)
+        self.assertIn("30", args)
+        with self.assertRaises(cam.CameraError):
+            cam.usb_command({"usb": "usb-x/../../video10-video-index0"})
+
+    @patch("webcam.adb_devices", side_effect=AssertionError)
+    @patch("webcam.sp.run", side_effect=KeyboardInterrupt)
+    @patch("webcam.notify")
+    @patch("webcam.service_status")
+    def test_native_wait_does_not_use_adb(self, status, notify, run, adb):
+        with self.assertRaises(KeyboardInterrupt):
+            cam.run_usb({"usb": "usb-test-missing-video-index0"})
+        status.assert_called_once_with("Waiting for phone")
+        self.assertEqual(run.call_args.args[0][:2], ["udevadm", "wait"])
