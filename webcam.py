@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import struct
@@ -50,17 +51,35 @@ def select_device(output, serial):
     return serial
 
 
+def list_cameras(devices, serial):
+    device = select_device(devices, serial)
+    result = sp.run(["scrcpy", "--serial", device, "--list-cameras"],
+                    text=True, capture_output=True, timeout=15)
+    cameras = re.findall(r"--camera-id=([\w.-]+)\s+\(([^,]+), (\d+x\d+)",
+                         result.stdout + result.stderr)
+    if not cameras:
+        raise CameraError("No cameras reported. Check the phone connection and Android version.")
+    return [{"value": "id:" + code, "label": f"ID {code} · {side} · {size}"}
+            for code, side, size in cameras]
+
+
 def command(config, devices):
     facing = config.get("facing", "back")
     size = config.get("size", "1920x1080")
     fps = config.get("fps", 30)
-    if (facing not in ("back", "front") or size not in
+    if facing in ("back", "front"):
+        camera = f"--camera-facing={facing}"
+    elif re.fullmatch(r"id:[\w.-]+", facing):
+        camera = "--camera-id=" + facing[3:]
+    else:
+        raise CameraError("Invalid camera selection.")
+    if (size not in
             ("640x480", "1280x720", "1920x1080", "3840x2160")
             or type(fps) is not int or fps not in (15, 24, 30, 60)):
         raise CameraError("Invalid camera settings. Check the widget configuration.")
     serial = select_device(devices, config.get("serial", ""))
     return ["scrcpy", "--serial", serial, "--video-source=camera",
-            f"--camera-facing={facing}", f"--camera-size={size}", f"--camera-fps={fps}",
+            camera, f"--camera-size={size}", f"--camera-fps={fps}",
             "--no-window", "--no-audio", "--no-control", f"--v4l2-sink={DEVICE}"]
 
 
@@ -111,6 +130,9 @@ def main():
     try:
         config = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
         devices = sp.check_output(["adb", "devices"], text=True, timeout=8)
+        if sys.argv[1:2] == ["--list"]:
+            print(json.dumps(list_cameras(devices, sys.argv[2])))
+            return 0
         args = command(config, devices)
         if capturing():
             raise CameraError("Android Webcam is already in use by another producer.")

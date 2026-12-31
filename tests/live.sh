@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 make
 mkdir -p build/backend
 cp widget/contents/ui/backend/qmldir build/libwebcam.so build/backend/
-cp tests/live.qml build/
+cp tests/live.qml tests/settings.qml widget/contents/ui/Settings.qml build/
 case $(systemctl --user is-active android-webcam.service) in
     inactive|failed) ;;
     *) echo "Stop the camera before running this test." >&2; exit 1 ;;
@@ -23,6 +23,7 @@ cleanup() {
 }
 if [[ -f $config ]]; then cp -p "$config" "$backup/settings"; fi
 trap cleanup EXIT
+QT_FORCE_STDERR_LOGGING=1 QT_QPA_PLATFORM=offscreen timeout 25 /usr/lib/qt6/bin/qml build/settings.qml
 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="qml.debug=true;qml.warning=true" QT_QPA_PLATFORM=offscreen timeout 28 /usr/lib/qt6/bin/qml build/live.qml >build/live.log 2>&1 &
 pid=$!
 frames=0

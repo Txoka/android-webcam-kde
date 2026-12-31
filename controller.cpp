@@ -42,6 +42,23 @@ public:
     }
     QString state() const { return current; }
 
+    Q_INVOKABLE void scan(const QString &serial) {
+        auto process = new QProcess(this);
+        connect(process, &QProcess::finished, this, [this, process](int code) {
+            auto result = QJsonDocument::fromJson(process->readAllStandardOutput());
+            emit scanned(code == 0 ? result.array().toVariantList() : QVariantList{});
+            process->deleteLater();
+        });
+        connect(process, &QProcess::errorOccurred, this, [this, process](auto error) {
+            if (error == QProcess::FailedToStart) {
+                emit scanned({});
+                process->deleteLater();
+            }
+        });
+        process->start("/usr/bin/python3", {QDir::homePath() +
+                       "/.local/lib/android-webcam-kde/webcam.py", "--list", serial.trimmed()});
+    }
+
     Q_INVOKABLE void toggle(const QString &facing, const QString &size, int fps,
                             const QString &serial) {
         if (current == "loading" || current == "deactivating")
@@ -71,6 +88,7 @@ public:
     }
 signals:
     void changed();
+    void scanned(QVariantList cameras);
 
 private slots:
     void unitRemoved(const QString &name) {

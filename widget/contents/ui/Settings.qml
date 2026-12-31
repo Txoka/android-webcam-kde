@@ -1,4 +1,5 @@
 import QtQuick
+import "backend" as Backend
 import QtQuick.Controls as QQC
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
@@ -10,13 +11,43 @@ KCM.SimpleKCM {
     property int cfg_fps
     property alias cfg_serial: serial.text
 
+    property var available: []
+    property bool scanning: false
+    property string scanResult: ""
+    readonly property var choices: {
+        const items = [{value: "back", label: "Rear (automatic)"},
+                       {value: "front", label: "Front (automatic)"}].concat(available)
+        if (cfg_facing.startsWith("id:") && !items.some(x => x.value === cfg_facing))
+            items.push({value: cfg_facing, label: "Camera ID " + cfg_facing.slice(3)})
+        return items
+    }
+
+    Backend.WebcamController {
+        id: scanner
+        onScanned: function(cameras) {
+            page.available = cameras
+            page.scanning = false
+            page.scanResult = cameras.length ? cameras.length + " cameras found" : "No cameras found"
+        }
+    }
+
     Kirigami.FormLayout {
         QQC.ComboBox {
             Kirigami.FormData.label: "Camera"
-            model: ["Rear", "Front"]
-            currentIndex: page.cfg_facing === "front" ? 1 : 0
-            onActivated: page.cfg_facing = currentIndex ? "front" : "back"
+            model: page.choices
+            textRole: "label"
+            currentIndex: page.choices.findIndex(x => x.value === page.cfg_facing)
+            onActivated: page.cfg_facing = page.choices[currentIndex].value
         }
+        QQC.Button {
+            text: page.scanning ? "Looking for cameras…" : "List phone cameras"
+            enabled: !page.scanning
+            onClicked: {
+                page.scanning = true
+                scanner.scan(serial.text)
+            }
+        }
+        QQC.Label { text: page.scanResult; visible: text.length > 0 }
         QQC.ComboBox {
             Kirigami.FormData.label: "Resolution"
             model: ["640x480", "1280x720", "1920x1080", "3840x2160"]

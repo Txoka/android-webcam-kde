@@ -19,6 +19,16 @@ class WebcamTests(unittest.TestCase):
         for value in ("--camera-facing=front", "--camera-size=1280x720", "--camera-fps=24"):
             self.assertIn(value, args)
 
+    @patch("webcam.sp.run")
+    def test_camera_picker(self, run):
+        run.return_value.stdout = "    --camera-id=2    (back, 3264x2448, fps={15, 30})"
+        run.return_value.stderr = ""
+        cameras = cam.list_cameras("phone device", "")
+        self.assertEqual(cameras[0]["label"], "ID 2 · back · 3264x2448")
+        args = cam.command({"facing": cameras[0]["value"]}, "phone device")
+        self.assertIn("--camera-id=2", args)
+        self.assertFalse(any(arg.startswith("--camera-facing") for arg in args))
+
     def test_device_errors(self):
         for devices, error in [("", "No matching"), ("x unauthorized", "authorize"),
                                ("x offline", "offline"), ("a device\nb device", "Multiple"),
